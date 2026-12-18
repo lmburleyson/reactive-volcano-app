@@ -37,6 +37,20 @@ export interface LiveReading {
   ready: boolean;
   /** The unit the device shows; °C if unset */
   isCelsius?: boolean;
+  /** Keep the screen on even when the heater is off (ramp mode) */
+  keepAwake?: boolean;
+  /** Record often and show the target (ramp mode) */
+  fine?: boolean;
+  /** Draws counted so far in this ramp session */
+  draws?: number;
+  /** When each draw was counted, in ms */
+  drawTimes?: number[];
+  /** Battery percent, when the battery log is on */
+  battery?: number | null;
+  /** Total device usage in minutes */
+  odometerMinutes?: number | null;
+  /** Raw battery/system status registers, when logging them is on */
+  registers?: [number, number, number] | null;
 }
 
 export const LIVE_WINDOW_MS = 10 * 60 * 1000;
@@ -45,6 +59,8 @@ const TICK_MS = 2_000;
 interface LiveSession {
   samples: Accessor<TemperatureSample[]>;
   isCelsius: Accessor<boolean>;
+  /** When ramp mode counted a draw, in ms */
+  drawTimes: Accessor<number[]>;
 }
 
 const LiveSessionContext = createContext<LiveSession>();
@@ -64,6 +80,7 @@ export const LiveSessionProvider = (props: {
   const device = untrack(() => deviceLabel(deviceInfo()));
   const [samples, setSamples] = createSignal<TemperatureSample[]>([]);
   const isCelsius = () => props.reading().isCelsius ?? true;
+  const drawTimes = () => props.reading().drawTimes ?? [];
   let active: ActiveSession | undefined;
   let previous: LiveReading | undefined;
 
@@ -108,7 +125,10 @@ export const LiveSessionProvider = (props: {
         if (last && time - last.time < TICK_MS && last.temp === current) {
           return recent;
         }
-        return [...recent, { time, temp: current as number }];
+        return [
+          ...recent,
+          { time, temp: current as number, target: reading.target },
+        ];
       });
     }
 
@@ -119,6 +139,11 @@ export const LiveSessionProvider = (props: {
       heating: reading.heating,
       reached: reading.reached,
       pumping: reading.pumping ?? false,
+      fine: reading.fine,
+      draws: reading.draws,
+      battery: reading.battery,
+      odometerMinutes: reading.odometerMinutes,
+      registers: reading.registers,
     };
     if (reading.heating) {
       active = active
@@ -130,7 +155,7 @@ export const LiveSessionProvider = (props: {
   };
 
   // Keep the screen on while the device heats, on every tab
-  useWakeLock(() => props.reading().heating);
+  useWakeLock(() => props.reading().heating || !!props.reading().keepAwake);
 
   createEffect(
     () => props.reading(),
@@ -149,7 +174,7 @@ export const LiveSessionProvider = (props: {
   });
 
   return (
-    <LiveSessionContext value={{ samples, isCelsius }}>
+    <LiveSessionContext value={{ samples, isCelsius, drawTimes }}>
       {props.children}
     </LiveSessionContext>
   );
@@ -172,4 +197,10 @@ export const useTemperatureFormat = () => {
     const value = isCelsius ? celsius : convertCelsiusToFahrenheit(celsius);
     return `${value} °${isCelsius ? "C" : "F"}`;
   };
+};
+
+/** When ramp mode counted draws, in ms (empty on other devices) */
+export const useLiveDraws = () => {
+  const context = useContext(LiveSessionContext);
+  return () => context?.drawTimes() ?? [];
 };

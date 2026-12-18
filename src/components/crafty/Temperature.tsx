@@ -13,6 +13,8 @@ import {
 import { TemperatureDisplay } from "../TemperatureDisplay";
 import { TemperatureGauge } from "../TemperatureGauge";
 import { Alert, AlertDescription } from "../ui/alert";
+import { BatteryAlert } from "./BatteryAlert";
+import { RampCard } from "./RampCard";
 
 export const Temperature = () => {
   const { state, actions, derived, isOldFirmware } = useCrafty();
@@ -77,6 +79,10 @@ export const Temperature = () => {
           onIncrease={() => actions.setBoostTemp(state.boostTemp + 1)}
         />
       </div>
+
+      <BatteryAlert />
+
+      <RampCard />
 
       <TemperatureChart
         target={state.targetTemp}

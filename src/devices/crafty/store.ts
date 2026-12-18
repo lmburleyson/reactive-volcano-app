@@ -1,6 +1,8 @@
-import { createStore, onCleanup } from "solid-js";
+import { createSignal, createStore, onCleanup } from "solid-js";
+import { isPlausibleTemp } from "../../utils/sessionHistory";
 import type { AnalysisResult } from "../shared/analysis";
 import { createDebouncedWriter } from "../shared/debouncedWriter";
+import { currentRampConfig } from "./craftySettings";
 import type { CraftyDriver, CraftyUpdate, CraftyValues } from "./driver";
 import {
   analyzeCrafty,
@@ -13,6 +15,7 @@ import {
   StatusRegister2Bit,
   withBit,
 } from "./protocol";
+import { createRampEngine, type RampConfig, type RampSnapshot } from "./ramp";
 
 // Sliders and +/- buttons fire many changes; only the last one is written.
 // Values held by the writer are not overwritten by incoming updates.
@@ -29,6 +32,16 @@ export interface CraftyState extends CraftyValues {
   loaded: boolean;
 }
 
+export interface CraftyStoreOptions {
+  /** The ramp mode settings; the saved ones unless a test passes its own */
+  rampConfig?: () => RampConfig;
+  now?: () => number;
+}
+
+// Without a reading for this long, ramp mode asks the device for one
+const STALE_TEMPERATURE_MS = 2_500;
+const RAMP_TICK_MS = 1_000;
+
 /**
  * Reactive state for a connected Crafty. Must be called inside a Solid owner
  * (component/provider); starts the driver and unsubscribes on cleanup.
@@ -36,12 +49,16 @@ export interface CraftyState extends CraftyValues {
 export const createCraftyStore = (
   driver: CraftyDriver,
   /** Told when the first reads fail, so the app can report it */
-  onStartFailed?: (error: unknown) => void
+  onStartFailed?: (error: unknown) => void,
+  options: CraftyStoreOptions = {}
 ) => {
+  const now = options.now ?? Date.now;
+  const rampConfig = options.rampConfig ?? currentRampConfig;
   const [state, setState] = createStore<CraftyState>({
     loaded: false,
     targetTemp: 0,
     currentTemp: 0,
+    currentTempExact: 0,
     boostTemp: 0,
     batteryLevel: 0,
     ledBrightness: 0,
@@ -62,6 +79,58 @@ export const createCraftyStore = (
     holdAfterWriteMs: IGNORE_UPDATES_AFTER_WRITE_MS,
   });
 
+  // The latest register values, readable right away (the store only shows a
+  // change after the next flush, and ramp mode must not act on old values)
+  const latest = { projectRegister: 0 };
+  let lastTemperatureAt = 0;
+  let readingTemperature = false;
+
+  // --- Ramp mode ----------------------------------------------------------
+
+  // Counts every draw of this connection, so a session keeps its marks when
+  // ramp mode is started again
+  let totalDraws = 0;
+  let countedDraws = 0;
+  const [totalDrawCount, setTotalDrawCount] = createSignal(0);
+  const [drawTimes, setDrawTimes] = createSignal<number[]>([]);
+  const [rampSnapshot, setRampSnapshot] = createSignal<RampSnapshot>({
+    phase: "off",
+    target: 0,
+    draws: 0,
+    lastDraw: null,
+    startedAt: null,
+    reason: null,
+    peak: null,
+    current: null,
+  });
+
+  /** Shows a new target right away and writes it once the changes settle */
+  const applyTarget = (celsius: number) => {
+    const value = clamp(celsius, Limits.MIN_TEMP, Limits.MAX_TEMP);
+    setState((draft) => {
+      draft.targetTemp = value;
+    });
+    writer.schedule("targetTemp", () => driver.setTargetTemperature(value));
+  };
+
+  let disposed = false;
+  const ramp = createRampEngine({
+    config: rampConfig,
+    setTarget: applyTarget,
+    onChange: (snapshot) => {
+      // Cleanup stops the ramp; nothing is left to show it to
+      if (disposed) return;
+      if (snapshot.draws > countedDraws) {
+        const added = snapshot.draws - countedDraws;
+        totalDraws += added;
+        setTotalDrawCount(totalDraws);
+        setDrawTimes((times) => [...times, ...Array(added).fill(now())]);
+      }
+      countedDraws = snapshot.draws;
+      setRampSnapshot(snapshot);
+    },
+  });
+
   const handleUpdate = (update: CraftyUpdate) => {
     const next: CraftyUpdate = { ...update };
     for (const field of Object.keys(next) as (keyof CraftyUpdate)[]) {
@@ -70,7 +139,42 @@ export const createCraftyStore = (
     setState((draft) => {
       Object.assign(draft, next);
     });
+
+    const time = now();
+    if (next.projectRegister !== undefined) {
+      latest.projectRegister = next.projectRegister;
+      ramp.heater(isHeaterActive(next.projectRegister), time);
+    }
+    // An "unknown" marker from the device must not look like a temperature
+    if (
+      next.currentTempExact !== undefined &&
+      isPlausibleTemp(next.currentTempExact)
+    ) {
+      lastTemperatureAt = time;
+      ramp.temperature(next.currentTempExact, time);
+    }
   };
+
+  // Ramp mode needs a reading every second or so; when the device sends them
+  // rarely, ask for one
+  const rampTimer = setInterval(() => {
+    const time = now();
+    ramp.tick(time);
+    const phase = ramp.snapshot().phase;
+    if (
+      (phase === "heating" || phase === "running") &&
+      time - lastTemperatureAt > STALE_TEMPERATURE_MS &&
+      !readingTemperature
+    ) {
+      readingTemperature = true;
+      driver
+        .readCurrentTemperature()
+        .catch(() => {})
+        .finally(() => {
+          readingTemperature = false;
+        });
+    }
+  }, RAMP_TICK_MS);
 
   // Subscribe before starting so the initial reads arrive
   const unsubscribe = driver.subscribe(handleUpdate);
@@ -87,6 +191,8 @@ export const createCraftyStore = (
     });
 
   onCleanup(() => {
+    disposed = true;
+    clearInterval(rampTimer);
     unsubscribe();
     writer.dispose();
   });
@@ -103,14 +209,26 @@ export const createCraftyStore = (
     return driver.setStatusRegister2(value).catch(logError(action));
   };
 
+  const setHeater = (turnOn: boolean) => {
+    // Show the new state right away; the project register notification
+    // confirms it
+    const register = turnOn
+      ? latest.projectRegister | ProjectRegisterBit.HEATER_ACTIVE
+      : latest.projectRegister & ~ProjectRegisterBit.HEATER_ACTIVE;
+    latest.projectRegister = register;
+    setState((draft) => {
+      draft.projectRegister = register;
+    });
+    if (!turnOn) ramp.stop("user");
+    const command = turnOn ? driver.heaterOn() : driver.heaterOff();
+    return command.catch(logError("heater toggle"));
+  };
+
   const actions = {
-    /** Target temperature in °C */
+    /** Target temperature in °C, set by the user: ramp mode steps aside */
     setTargetTemp(celsius: number) {
-      const value = clamp(celsius, Limits.MIN_TEMP, Limits.MAX_TEMP);
-      setState((draft) => {
-        draft.targetTemp = value;
-      });
-      writer.schedule("targetTemp", () => driver.setTargetTemperature(value));
+      ramp.userTarget(celsius);
+      applyTarget(celsius);
     },
     /** Boost offset in °C; target + boost must not exceed the maximum */
     setBoostTemp(celsius: number) {
@@ -147,15 +265,22 @@ export const createCraftyStore = (
       );
     },
     toggleHeater() {
-      const turnOn = !isHeaterActive(state.projectRegister);
-      // Show the new state right away; the project register notification
-      // confirms it
-      setState((draft) => {
-        draft.projectRegister =
-          draft.projectRegister ^ ProjectRegisterBit.HEATER_ACTIVE;
-      });
-      const command = turnOn ? driver.heaterOn() : driver.heaterOff();
-      return command.catch(logError("heater toggle"));
+      return setHeater(!isHeaterActive(latest.projectRegister));
+    },
+    /**
+     * Starts a ramp session: sets the start temperature and, if the setting
+     * says so, switches the heater on
+     */
+    startRamp() {
+      ramp.start(now());
+      setDrawTimes([]);
+      if (rampConfig().autoHeater && !isHeaterActive(latest.projectRegister)) {
+        return setHeater(true);
+      }
+      return Promise.resolve();
+    },
+    stopRamp() {
+      ramp.stop("user");
     },
     factoryReset() {
       return driver.factoryReset().catch(logError("factory reset"));
@@ -227,6 +352,14 @@ export const createCraftyStore = (
     state,
     actions,
     derived,
+    ramp: {
+      /** Phase, target, draws and the tuning readout of the ramp session */
+      snapshot: rampSnapshot,
+      /** Draws counted since connecting, across ramp sessions */
+      totalDraws: totalDrawCount,
+      /** When the draws of this connection happened, in ms */
+      drawTimes,
+    },
     firmwareVersion: driver.firmwareVersion,
     isOldFirmware: driver.isOldFirmware,
     isCraftyPlus: driver.isCraftyPlus,

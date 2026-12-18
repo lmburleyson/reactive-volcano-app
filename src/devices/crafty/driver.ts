@@ -31,6 +31,8 @@ import {
 export interface CraftyValues {
   targetTemp: number;
   currentTemp: number;
+  /** The current temperature with its tenth of a degree, for draw detection */
+  currentTempExact: number;
   boostTemp: number;
   batteryLevel: number;
   ledBrightness: number;
@@ -77,7 +79,10 @@ interface Characteristics {
 // How each readable characteristic maps onto CraftyValues
 const readers: Partial<Record<keyof Characteristics, Reader<CraftyValues>>> = {
   targetTemp: (v) => ({ targetTemp: parseTargetTemperature(v) }),
-  currentTemp: (v) => ({ currentTemp: parseTemperature(v) }),
+  currentTemp: (v) => ({
+    currentTemp: parseTemperature(v),
+    currentTempExact: parseUint16(v) / 10,
+  }),
   boostTemp: (v) => ({ boostTemp: parseTemperature(v) }),
   battery: (v) => ({ batteryLevel: parseUint16(v) }),
   ledBrightness: (v) => ({ ledBrightness: parseUint16(v) }),
@@ -123,6 +128,17 @@ const DIAGNOSTICS: (keyof Characteristics)[] = [
   "ledBrightness",
 ];
 
+// What the battery health log keeps; the status registers are undocumented,
+// so they are logged raw to find out later what their bits mean
+const BATTERY_REGISTERS: (keyof Characteristics)[] = [
+  "battery",
+  "useHours",
+  "useMinutes",
+  "akkuStatus",
+  "akkuStatus2",
+  "systemStatus",
+];
+
 const FACTORY_RESET_SETTLE_MS = 1000;
 
 export interface CraftyInfo {
@@ -150,6 +166,10 @@ export interface CraftyDriver {
   factoryReset(): Promise<void>;
   /** Re-reads the registers the analysis looks at */
   readDiagnostics(): Promise<void>;
+  /** Reads the oven temperature now, for when notifications are sparse */
+  readCurrentTemperature(): Promise<void>;
+  /** Re-reads the battery registers, for the battery health log */
+  readBatteryRegisters(): Promise<void>;
   dispose(): Promise<void>;
 }
 
@@ -216,6 +236,12 @@ export const createCraftyDriver = (
     },
     async readDiagnostics() {
       for (const key of DIAGNOSTICS) {
+        await device.read(key);
+      }
+    },
+    readCurrentTemperature: () => device.read("currentTemp"),
+    async readBatteryRegisters() {
+      for (const key of BATTERY_REGISTERS) {
         await device.read(key);
       }
     },

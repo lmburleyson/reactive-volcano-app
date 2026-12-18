@@ -1,3 +1,5 @@
+> **Fork notice:** this is a modified version of [firsttris/reactive-volcano-app](https://github.com/firsttris/reactive-volcano-app) by Tristan Teufel, licensed under AGPL-3.0 like the original. It adds an adaptive **ramp mode** for the Crafty+ (starts at a set temperature and rises as you draw, with every setting adjustable) and **battery health monitoring** (battery use per session against the device's usage hours, with CSV export). The source of this version is in this repository.
+
 <div align="center">
 
 <h1>Your vaporizer, in your browser.</h1>

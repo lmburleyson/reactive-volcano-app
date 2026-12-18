@@ -29,6 +29,7 @@ import { m } from "../paraglide/messages";
 import { getLocale } from "../paraglide/runtime";
 import { useHistory } from "../provider/HistoryProvider";
 import { useTemperatureFormat } from "../provider/LiveSessionProvider";
+import { downloadText, today } from "../utils/download";
 import {
   type Session,
   sessionsToCsv,
@@ -72,28 +73,26 @@ const timeLabel = (time: number) =>
     minute: "2-digit",
   }).format(time);
 
-const downloadCsv = (sessions: Session[]) => {
-  const blob = new Blob([sessionsToCsv(sessions)], { type: "text/csv" });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = `sessions_${new Date().toISOString().split("T")[0]}.csv`;
-  link.click();
-  URL.revokeObjectURL(link.href);
-};
+const downloadCsv = (sessions: Session[]) =>
+  downloadText(`sessions_${today()}.csv`, sessionsToCsv(sessions));
 
 /** Small curve of one session, scaled to its own range */
-const Sparkline = (props: { samples: [number, number][] }) => {
+const Sparkline = (props: {
+  samples: [number, number][];
+  /** Seconds since the start of each draw */
+  draws?: number[];
+}) => {
+  const duration = () => props.samples[props.samples.length - 1]?.[0] || 1;
   const path = () => {
     const points = props.samples;
     if (points.length < 2) return "";
-    const duration = points[points.length - 1][0] || 1;
     const temps = points.map(([, temp]) => temp);
     const min = Math.min(...temps);
     const span = Math.max(Math.max(...temps) - min, 10);
     return points
       .map(
         ([second, temp], i) =>
-          `${i === 0 ? "M" : "L"}${((second / duration) * 76 + 2).toFixed(1)},${(26 - ((temp - min) / span) * 22).toFixed(1)}`
+          `${i === 0 ? "M" : "L"}${((second / duration()) * 76 + 2).toFixed(1)},${(26 - ((temp - min) / span) * 22).toFixed(1)}`
       )
       .join(" ");
   };
@@ -107,6 +106,18 @@ const Sparkline = (props: { samples: [number, number][] }) => {
         stroke-linecap="round"
         stroke-linejoin="round"
       />
+      <For each={props.samples.length > 1 ? (props.draws ?? []) : []}>
+        {(second) => (
+          <line
+            x1={Math.min(78, (second / duration()) * 76 + 2)}
+            x2={Math.min(78, (second / duration()) * 76 + 2)}
+            y1="23"
+            y2="28"
+            stroke="var(--foreground)"
+            stroke-opacity="0.6"
+          />
+        )}
+      </For>
     </svg>
   );
 };
@@ -124,6 +135,11 @@ const StatTile = (props: { label: string; children: JSX.Element }) => (
 
 const SessionRow = (props: { session: Session }) => {
   const formatTemp = useTemperatureFormat();
+  const batteryDrop = () =>
+    typeof props.session.batteryStart === "number" &&
+    typeof props.session.batteryEnd === "number"
+      ? props.session.batteryStart - props.session.batteryEnd
+      : 0;
   return (
     <li class="flex items-center gap-3 px-4 py-3">
       <div class="flex min-w-0 flex-1 flex-col gap-1">
@@ -152,6 +168,14 @@ const SessionRow = (props: { session: Session }) => {
               <span>{m.history_peak({ temperature: formatTemp(peak()) })}</span>
             )}
           </Show>
+          <Show when={(props.session.draws?.length ?? 0) > 0}>
+            <span>
+              {m.history_draws({ count: props.session.draws?.length ?? 0 })}
+            </span>
+          </Show>
+          <Show when={batteryDrop() > 0}>
+            <span>{m.history_battery({ percent: batteryDrop() })}</span>
+          </Show>
           <Show when={props.session.pumpCycles > 0}>
             <span>
               {m.history_pumpCycles({ count: props.session.pumpCycles })}
@@ -159,7 +183,7 @@ const SessionRow = (props: { session: Session }) => {
           </Show>
         </div>
       </div>
-      <Sparkline samples={props.session.samples} />
+      <Sparkline samples={props.session.samples} draws={props.session.draws} />
     </li>
   );
 };

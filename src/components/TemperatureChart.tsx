@@ -2,12 +2,14 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  For,
   onCleanup,
   Show,
 } from "solid-js";
 import { m } from "../paraglide/messages";
 import {
   LIVE_WINDOW_MS,
+  useLiveDraws,
   useLiveSamples,
 } from "../provider/LiveSessionProvider";
 import { formatDuration } from "../utils/heatProgress";
@@ -30,6 +32,7 @@ const MIN_WINDOW_MS = 60_000;
 /** Live temperature curve of the last minutes with a hover readout */
 export const TemperatureChart = (props: TemperatureChartProps) => {
   const samples = useLiveSamples();
+  const draws = useLiveDraws();
   const [now, setNow] = createSignal(Date.now());
   const timer = setInterval(() => setNow(Date.now()), 2_000);
   onCleanup(() => clearInterval(timer));
@@ -74,6 +77,30 @@ export const TemperatureChart = (props: TemperatureChartProps) => {
           `${i === 0 ? "M" : "L"}${x(s.time).toFixed(1)},${y(s.temp).toFixed(1)}`
       )
       .join(" ");
+
+  // Only drawn when the target moved (ramp mode); otherwise the dashed line says it all
+  const targetPath = () => {
+    const points = samples().filter((s) => s.target !== undefined);
+    const targets = new Set(points.map((s) => s.target));
+    if (targets.size < 2) return "";
+    let path = "";
+    let previous: number | undefined;
+    for (const sample of points) {
+      const px = x(sample.time).toFixed(1);
+      const py = y(sample.target as number).toFixed(1);
+      if (previous === undefined) path = `M${px},${py}`;
+      else path += ` L${px},${y(previous).toFixed(1)} L${px},${py}`;
+      previous = sample.target;
+    }
+    const last =
+      previous === undefined
+        ? ""
+        : ` L${x(now()).toFixed(1)},${y(previous).toFixed(1)}`;
+    return path + last;
+  };
+
+  const visibleDraws = () =>
+    draws().filter((time) => x(time) >= 0 && x(time) <= WIDTH);
 
   const areaPath = () => {
     const points = plotted();
@@ -166,6 +193,30 @@ export const TemperatureChart = (props: TemperatureChartProps) => {
               stroke-dasharray="4 4"
               vector-effect="non-scaling-stroke"
             />
+            <Show when={targetPath()}>
+              <path
+                d={targetPath()}
+                fill="none"
+                stroke="var(--muted-foreground)"
+                stroke-width="1.5"
+                vector-effect="non-scaling-stroke"
+              />
+            </Show>
+            <For each={visibleDraws()}>
+              {(time) => (
+                <line
+                  x1={x(time)}
+                  x2={x(time)}
+                  y1={HEIGHT - 10}
+                  y2={HEIGHT}
+                  stroke="var(--primary)"
+                  stroke-width="2"
+                  vector-effect="non-scaling-stroke"
+                >
+                  <title>{m.chart_draw()}</title>
+                </line>
+              )}
+            </For>
             <path d={areaPath()} fill={`url(#${fillId})`} />
             <path
               d={linePath()}

@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
 import { cn } from "../lib/utils";
 import { Minus, Plus } from "./icons";
 import { RepeatButton } from "./RepeatButton";
@@ -11,6 +11,7 @@ import {
   SwitchDescription,
   SwitchLabel,
 } from "./ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "./ui/toggle-group";
 
 /** Titled group of settings in one card */
 export const SettingsSection = (props: {
@@ -62,6 +63,8 @@ interface FineTuning {
 
 export const SettingSlider = (props: {
   label: string;
+  /** Plain explanation shown under the label */
+  description?: string;
   /** Formatted current value, e.g. "4 min" */
   valueLabel: string;
   value: number;
@@ -93,7 +96,14 @@ export const SettingSlider = (props: {
       getValueLabel={() => props.valueLabel}
     >
       <div class="flex w-full items-center justify-between gap-3">
-        <SliderLabel class="font-medium text-sm">{props.label}</SliderLabel>
+        <div class="flex flex-1 flex-col gap-0.5">
+          <SliderLabel class="font-medium text-sm">{props.label}</SliderLabel>
+          <Show when={props.description}>
+            <span class="text-muted-foreground text-xs">
+              {props.description}
+            </span>
+          </Show>
+        </div>
         <Show when={props.fineTuning} fallback={valuePill}>
           {(fine) => (
             <div class="flex items-center gap-2">
@@ -147,5 +157,34 @@ export const InfoRow = (props: { label: string; children: JSX.Element }) => (
     <span class="select-text text-right font-mono text-[13px] tabular-nums">
       {props.children}
     </span>
+  </div>
+);
+
+/** Pick one of a few options, with a plain description */
+export const SettingChoice = <T extends string>(props: {
+  label: string;
+  description?: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+}) => (
+  <div class="flex flex-col gap-3 px-4 py-3.5">
+    <div class="flex flex-col gap-0.5">
+      <span class="font-medium text-sm">{props.label}</span>
+      <Show when={props.description}>
+        <span class="text-muted-foreground text-xs">{props.description}</span>
+      </Show>
+    </div>
+    <ToggleGroup
+      aria-label={props.label}
+      value={props.value}
+      onChange={(value) => value && props.onChange(value as T)}
+    >
+      <For each={props.options}>
+        {(option) => (
+          <ToggleGroupItem value={option.value}>{option.label}</ToggleGroupItem>
+        )}
+      </For>
+    </ToggleGroup>
   </div>
 );

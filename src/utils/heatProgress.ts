@@ -3,6 +3,8 @@ export type HeatStatus = "off" | "heating" | "cooling" | "reached";
 export interface TemperatureSample {
   time: number;
   temp: number;
+  /** The target at that moment in °C, when the curve should show it */
+  target?: number;
 }
 
 // Devices regulate around the target, so small deviations count as reached

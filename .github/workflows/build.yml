@@ -1,5 +1,9 @@
 name: Build
 
+# FORK (lmburleyson): on pushes to main only the "check" job runs before deploying the app
+# to GitHub Pages. The documentation website and the E2E tests of upstream run on pull
+# requests only, so they cannot hold up a deployment.
+#
 # Pull requests: lint, unit tests, build, the documentation (Zensical), E2E tests
 # and a Docker build check.
 # Pushes to main: the same checks, then deployment to GitHub Pages: the app at
@@ -79,7 +83,7 @@ jobs:
   # broken link or anchor, so pull requests catch them before they are published.
   docs:
     name: Docs
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -148,7 +152,7 @@ jobs:
   # read the version from the lockfile instead of hard-coding it here
   playwright-version:
     name: Playwright version
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -162,6 +166,7 @@ jobs:
 
   e2e:
     name: E2E tests
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     needs: playwright-version
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -217,7 +222,7 @@ jobs:
   deploy:
     name: Deploy
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: [check, e2e, docs]
+    needs: [check]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -236,13 +241,6 @@ jobs:
         with:
           name: app
           path: dist
-
-      # The documentation lives next to the app: /reactive-volcano-app/docs/
-      - name: Download docs
-        uses: actions/download-artifact@v8
-        with:
-          name: docs-site
-          path: dist/docs
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5

@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   Thermometer,
 } from "../components/icons";
+import { batteryConfig } from "../devices/crafty/craftySettings";
 import { m } from "../paraglide/messages";
 import { useBluetooth } from "../provider/BluetoothProvider";
 import { CraftyProvider, useCrafty } from "../provider/CraftyProvider";
@@ -58,16 +59,37 @@ const CraftyBattery = () => {
 };
 
 const CraftyLiveSession = (props: { children: JSX.Element }) => {
-  const { state, derived } = useCrafty();
+  const { state, derived, ramp } = useCrafty();
+  const rampActive = () => ramp.snapshot().phase !== "off";
   return (
     <LiveSessionProvider
-      reading={() => ({
-        current: state.currentTemp,
-        target: state.targetTemp,
-        heating: derived.isHeaterActive(),
-        reached: derived.isHeaterActive() && derived.isSetpointReached(),
-        ready: state.loaded,
-      })}
+      reading={() => {
+        const battery = batteryConfig();
+        return {
+          current: state.currentTemp,
+          target: state.targetTemp,
+          heating: derived.isHeaterActive(),
+          reached: derived.isHeaterActive() && derived.isSetpointReached(),
+          ready: state.loaded,
+          // Ramp mode needs a finer curve and a screen that stays on
+          fine: true,
+          keepAwake: rampActive(),
+          draws: ramp.totalDraws(),
+          drawTimes: ramp.drawTimes(),
+          battery: battery.enabled ? state.batteryLevel : null,
+          odometerMinutes: battery.enabled
+            ? state.useHours * 60 + (state.useMinutes ?? 0)
+            : null,
+          registers:
+            battery.enabled && battery.logRegisters
+              ? [
+                  state.akkuStatus ?? 0,
+                  state.akkuStatus2 ?? 0,
+                  state.systemStatus ?? 0,
+                ]
+              : null,
+        };
+      }}
     >
       {props.children}
     </LiveSessionProvider>

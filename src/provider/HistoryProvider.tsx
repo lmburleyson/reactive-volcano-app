@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { type Accessor, createContext, createMemo, useContext } from "solid-js";
 import { useIndexedDB } from "../hooks/utils/useIndexedDB";
+import { mergeSessions } from "../utils/backup";
 import {
   addSession,
   type Session,
@@ -10,6 +11,8 @@ import {
 interface HistoryContextType {
   sessions: Accessor<Session[]>;
   add: (session: Session) => void;
+  /** Adds sessions from a backup; returns how many were new */
+  merge: (sessions: Session[]) => number;
   clear: () => void;
 }
 
@@ -26,6 +29,11 @@ export const HistoryProvider = (props: { children: JSX.Element }) => {
       value={{
         sessions,
         add: (session) => setSessions((prev) => addSession(prev, session)),
+        merge: (incoming) => {
+          const result = mergeSessions(stored(), incoming);
+          if (result.added > 0) setSessions(result.sessions);
+          return result.added;
+        },
         clear: () => setSessions([]),
       }}
     >

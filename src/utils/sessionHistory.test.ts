@@ -128,7 +128,7 @@ describe("sessionHistory", () => {
       session({ device: 'Crafty "plus"', heatUpSeconds: null }),
     ]);
     expect(csv.split("\n")[1]).toBe(
-      '1970-01-01T00:00:00.000Z,"Crafty ""plus""",600,185,186,,0'
+      '1970-01-01T00:00:00.000Z,"Crafty ""plus""",600,185,186,,0,,,,,,,'
     );
   });
 
@@ -165,5 +165,71 @@ describe("sessionHistory", () => {
     );
     expect(cleaned.peakTemp).toBeNull();
     expect(cleaned.samples).toEqual([]);
+  });
+});
+
+describe("sessionHistory: ramp and battery details", () => {
+  it("records when draws were counted and when the target changed", () => {
+    let active = startSession(reading({ time: 0, target: 180, draws: 0 }));
+    active = updateSession(
+      active,
+      reading({ time: 40_000, target: 182, draws: 1 })
+    );
+    active = updateSession(
+      active,
+      reading({ time: 70_000, target: 185, draws: 3 })
+    );
+    const finished = finishSession(active, "Crafty+", 120_000, "id");
+    expect(finished?.draws).toEqual([40, 70, 70]);
+    expect(finished?.targets).toEqual([
+      [0, 180],
+      [40, 182],
+      [70, 185],
+    ]);
+  });
+
+  it("keeps nothing extra for a session without them", () => {
+    const active = startSession(reading({ time: 0 }));
+    const finished = finishSession(active, "Volcano Hybrid", 60_000, "id");
+    expect(finished?.draws).toBeUndefined();
+    expect(finished?.targets).toBeUndefined();
+    expect(finished?.batteryStart).toBeUndefined();
+  });
+
+  it("records battery use, usage time and raw registers", () => {
+    let active = startSession(
+      reading({ time: 0, battery: 90, odometerMinutes: 14_050 })
+    );
+    active = updateSession(
+      active,
+      reading({
+        time: 60_000,
+        battery: 80,
+        registers: [1, 2, 3],
+      })
+    );
+    active = updateSession(active, reading({ time: 120_000, battery: 71 }));
+    const finished = finishSession(active, "Crafty+", 120_000, "id");
+    expect(finished).toMatchObject({
+      batteryStart: 90,
+      batteryEnd: 71,
+      odometerMinutes: 14_050,
+      registers: [1, 2, 3],
+    });
+  });
+
+  it("ignores battery values that cannot be percent", () => {
+    const active = startSession(reading({ time: 0, battery: 65535 }));
+    expect(active.batteryStart).toBeNull();
+  });
+
+  it("samples more often in fine mode", () => {
+    let active = startSession(reading({ time: 0, fine: true }));
+    active = updateSession(active, reading({ time: 1_000, temp: 50 }));
+    active = updateSession(active, reading({ time: 2_000, temp: 60 }));
+    expect(active.samples).toEqual([
+      [0, 40],
+      [2_000, 60],
+    ]);
   });
 });

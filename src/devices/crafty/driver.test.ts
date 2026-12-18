@@ -131,6 +131,7 @@ describe("Crafty driver", () => {
     expect(state).toEqual({
       targetTemp: 185,
       currentTemp: 200,
+      currentTempExact: 200,
       boostTemp: 10,
       batteryLevel: 80,
       ledBrightness: 70,

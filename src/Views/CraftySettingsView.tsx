@@ -1,6 +1,10 @@
 import { type Component, Show } from "solid-js";
 import { AnalysisSection } from "../components/AnalysisSection";
 import { AppSettingsSection } from "../components/AppSettingsSection";
+import { AboutSection } from "../components/crafty/AboutSection";
+import { BatterySettingsSection } from "../components/crafty/BatterySettingsSection";
+import { DataSection } from "../components/crafty/DataSection";
+import { RampSettingsSection } from "../components/crafty/RampSettingsSection";
 import { PageTitle } from "../components/DeviceShell";
 import { FactoryReset } from "../components/FactoryReset";
 import { TriangleAlert } from "../components/icons";
@@ -83,6 +87,15 @@ export const CraftySettingsView: Component = () => {
         </Show>
       </SettingsSection>
 
+      {/* Ramp mode needs the heater controls */}
+      <Show when={!isOldFirmware}>
+        <RampSettingsSection />
+      </Show>
+
+      <BatterySettingsSection />
+
+      <DataSection />
+
       <AppSettingsSection />
 
       <SettingsSection title={m.device_info()}>
@@ -117,6 +130,8 @@ export const CraftySettingsView: Component = () => {
           </InfoRow>
         </Show>
       </SettingsSection>
+
+      <AboutSection />
 
       {/* Analysis and factory reset - not on old firmware */}
       <Show when={!isOldFirmware}>
