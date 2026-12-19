@@ -315,5 +315,8 @@
   "about_source": "Source code",
   "history_draws": "{count} draws",
   "history_battery": "−{percent} % battery",
-  "chart_draw": "Draw"
+  "chart_draw": "Draw",
+  "settings_sectionQuickStep": "Main screen",
+  "quickStep_label": "Quick −/+ buttons",
+  "quickStep_hint": "How many degrees the big −/+ buttons under the temperature change the target by."
 }

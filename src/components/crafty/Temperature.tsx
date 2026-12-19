@@ -1,9 +1,10 @@
 import { Show } from "solid-js";
+import { quickStep } from "../../devices/crafty/craftySettings";
 import { Limits } from "../../devices/crafty/protocol";
 import { m } from "../../paraglide/messages";
 import { useCrafty } from "../../provider/CraftyProvider";
 import { isPlausibleTemp } from "../../utils/sessionHistory";
-import { Power, TriangleAlert } from "../icons";
+import { Minus, Plus, Power, TriangleAlert } from "../icons";
 import { TemperatureChart } from "../TemperatureChart";
 import {
   OffsetStepper,
@@ -13,6 +14,7 @@ import {
 import { TemperatureDisplay } from "../TemperatureDisplay";
 import { TemperatureGauge } from "../TemperatureGauge";
 import { Alert, AlertDescription } from "../ui/alert";
+import { Button } from "../ui/button";
 import { BatteryAlert } from "./BatteryAlert";
 import { RampCard } from "./RampCard";
 
@@ -51,6 +53,25 @@ export const Temperature = () => {
       >
         <TemperatureDisplay value={state.targetTemp} unit="C" />
       </TargetStepper>
+
+      <div class="grid grid-cols-2 gap-3">
+        <Button
+          variant="outline"
+          disabled={state.targetTemp <= Limits.MIN_TEMP}
+          onClick={() => actions.setTargetTemp(state.targetTemp - quickStep())}
+        >
+          <Minus />
+          {quickStep()}°
+        </Button>
+        <Button
+          variant="outline"
+          disabled={state.targetTemp >= Limits.MAX_TEMP}
+          onClick={() => actions.setTargetTemp(state.targetTemp + quickStep())}
+        >
+          <Plus />
+          {quickStep()}°
+        </Button>
+      </div>
 
       <div class="grid grid-cols-2 gap-3">
         <Show

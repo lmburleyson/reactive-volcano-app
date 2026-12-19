@@ -1,6 +1,9 @@
 import {
+  QUICK_STEP_LIMITS,
+  quickStep,
   rampConfig,
   resetRampConfig,
+  setQuickStep,
   updateRampConfig,
 } from "../../devices/crafty/craftySettings";
 import { RampLimits } from "../../devices/crafty/ramp";
@@ -101,5 +104,19 @@ export const RampSettingsSection = () => (
         {m.ramp_reset()}
       </Button>
     </div>
+  </SettingsSection>
+);
+
+/** Size of the quick −/+ buttons on the Control page */
+export const QuickStepSection = () => (
+  <SettingsSection title={m.settings_sectionQuickStep()}>
+    <SettingSlider
+      label={m.quickStep_label()}
+      description={m.quickStep_hint()}
+      valueLabel={`${quickStep()} °C`}
+      value={quickStep()}
+      {...QUICK_STEP_LIMITS}
+      onChange={setQuickStep}
+    />
   </SettingsSection>
 );

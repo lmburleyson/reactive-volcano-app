@@ -76,3 +76,34 @@ export const updateBatteryConfig = (patch: Partial<BatteryConfig>) => {
 
 export const resetBatteryConfig = () =>
   updateBatteryConfig(DEFAULT_BATTERY_CONFIG);
+
+const QUICK_STEP_KEY = "craftyQuickStep";
+export const QUICK_STEP_LIMITS = { min: 1, max: 20, step: 1 };
+export const DEFAULT_QUICK_STEP = 5;
+
+const loadQuickStep = () => {
+  try {
+    const value = Number(localStorage.getItem(QUICK_STEP_KEY));
+    return Number.isInteger(value) &&
+      value >= QUICK_STEP_LIMITS.min &&
+      value <= QUICK_STEP_LIMITS.max
+      ? value
+      : DEFAULT_QUICK_STEP;
+  } catch {
+    return DEFAULT_QUICK_STEP;
+  }
+};
+
+const [quickStepSignal, setQuickStepSignal] = createSignal(loadQuickStep());
+
+/** Degrees the big −/+ buttons on the main screen change the target by */
+export const quickStep = () => quickStepSignal();
+
+export const setQuickStep = (value: number) => {
+  const clamped = Math.min(
+    QUICK_STEP_LIMITS.max,
+    Math.max(QUICK_STEP_LIMITS.min, Math.round(value))
+  );
+  setQuickStepSignal(clamped);
+  save(QUICK_STEP_KEY, clamped);
+};

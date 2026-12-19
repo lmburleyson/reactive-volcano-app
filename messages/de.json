@@ -315,5 +315,8 @@
   "about_source": "Quellcode",
   "history_draws": "{count} Züge",
   "history_battery": "−{percent} % Akku",
-  "chart_draw": "Zug"
+  "chart_draw": "Zug",
+  "settings_sectionQuickStep": "Hauptbildschirm",
+  "quickStep_label": "Schnelle −/+ Tasten",
+  "quickStep_hint": "Um wie viele Grad die großen −/+ Tasten unter der Temperatur das Ziel ändern."
 }
